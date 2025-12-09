@@ -13,7 +13,19 @@ BOOL doesProcessExist(DWORD PID) {
 }
 // THREAD_GET_CONTEXT 
 
-
+const wchar_t* ThreadStateToString(ULONG state) {
+	switch (state) {
+	case 0:  return L"Initialized";
+	case 1:  return L"Ready";
+	case 2:  return L"Running";
+	case 3:  return L"Standby";
+	case 4:  return L"Terminated";
+	case 5:  return L"Waiting";
+	case 6:  return L"Transition";
+	case 7:  return L"DeferredReady";
+	default: return L"Unknown";
+	}
+}
 
 int main() {
 	DWORD	 PID         = 0;
@@ -70,14 +82,65 @@ int main() {
 		}
 	}
 
-	wprintf(L"Input PID: ");
+	wprintf(L"\nInput PID: ");
 	scanf_s("%d", &PID);
 
 	if (!doesProcessExist(PID)) {
 		return EXIT_FAILURE;
 	}
 
+	PSYSTEM_PROCESS_INFORMATION currentProc = procInfo;
+	while (currentProc) {
+		if ((DWORD)currentProc->UniqueProcessId == PID) {
+			wprintf(L"[+] found process in PSYSTEM_PROCESS_INFORMATION\n");
+			break;
+		}
 
+		if (currentProc->NextEntryOffset == 0) {
+			wprintf(L"[-] failed to found process in PSYSTEM_PROCESS_INFORMATION\n");
+			return EXIT_FAILURE;
+		}
+
+		currentProc = (PSYSTEM_PROCESS_INFORMATION)((PBYTE)currentProc + currentProc->NextEntryOffset);
+	}
+
+	wprintf(L"\nImage name: %s\nCreate time: %lu\nNumber of threads: %lu\n",
+		currentProc->ImageName.Buffer,
+		currentProc->CreateTime,
+		currentProc->NumberOfThreads
+	);
+
+	wprintf(L"\n"
+		L"+---------------+------------------------+---------------------+----------+----------------------+----------------+\n"
+		L"|   Client ID   |     Create Time        |    Kernel Time      | Priority |    Start Address     | Thread State   |\n"
+		L"+---------------+------------------------+---------------------+----------+----------------------+----------------+\n");
+
+	for (DWORD i = 0; i < currentProc->NumberOfThreads; i++) {
+		PSYSTEM_THREAD_INFORMATION thread = &currentProc->Threads[i];
+
+		ULONGLONG createTime = *((ULONGLONG*)&thread->CreateTime);
+		SYSTEMTIME sysTime;
+		FileTimeToSystemTime((FILETIME*)&thread->CreateTime, &sysTime);
+
+		wprintf(L"| %13lu | %04d-%02d-%02d %02d:%02d:%02d    | %19llu | %8lu | 0x%016llX   | %-14ls |\n",
+			(DWORD)thread->ClientId.UniqueThread,     
+			sysTime.wYear, sysTime.wMonth, sysTime.wDay,
+			sysTime.wHour, sysTime.wMinute, sysTime.wSecond,
+			thread->KernelTime,
+			thread->Priority,
+			(ULONGLONG)thread->StartAddress,
+			ThreadStateToString(thread->ThreadState)
+		);
+
+		if (i < currentProc->NumberOfThreads - 1) {
+			wprintf(L"+---------------+------------------------+---------------------+----------+----------------------+----------------+\n");
+		}
+	}
+
+	wprintf(L"+---------------+------------------------+---------------------+----------+----------------------+----------------+\n");
+	wprintf(L"Total threads: %lu\n\n", currentProc->NumberOfThreads);
+
+	wprintf(L"\n[+] done!\n");
 
 	return EXIT_SUCCESS;
 }
